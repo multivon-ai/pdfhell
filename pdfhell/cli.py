@@ -26,7 +26,7 @@ from .junit import report_to_junit
 from .runner import parse_model_spec, run_suite
 from .scorer import SuiteReport
 from .suite import SUITES, build_suite
-from .usage import parse_price, register_price, usage_line
+from .usage import custom_pricing, parse_price, register_price, usage_line
 
 
 def _cmd_list_traps(args: argparse.Namespace) -> int:
@@ -127,13 +127,20 @@ def _cmd_run(args: argparse.Namespace) -> int:
                   file=sys.stderr)
             return 2
 
+    pricing = None
     if args.price_per_million:
         try:
-            register_price(args.model.split(":", 1)[-1].strip(),
-                           *parse_price(args.price_per_million))
+            model = parse_model_spec(args.model).model
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        try:
+            rates = parse_price(args.price_per_million)
+            register_price(model, *rates)
         except ValueError as exc:
             print(f"error: --price-per-million: {exc}", file=sys.stderr)
             return 2
+        pricing = custom_pricing(model, *rates)
     modality = "pixels" if args.pixels else "pdf"
     mode_note = f" [pixels-only @ {args.dpi} dpi]" if args.pixels else ""
     print(f"running {args.model} against {args.suite} suite at {cases_dir}{mode_note}")
@@ -145,6 +152,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         suite_name=args.suite,
         modality=modality,
         raster_dpi=args.dpi if args.pixels else None,
+        pricing=pricing,
     )
     out_path = (Path(args.out).resolve() if args.out
                 else _default_run_path(args.model, args.suite, modality=modality))
@@ -344,8 +352,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument(
         "--price-per-million",
         metavar="IN,OUT",
-        help=("USD per million input and output tokens for --model, used for the "
-              "run's estimated cost when multivon-eval's catalog has no price"),
+        help=("USD per million input and output tokens for --model; overrides "
+              "multivon-eval's catalog price and is recorded in the run file"),
     )
     p_run.set_defaults(func=_cmd_run)
 

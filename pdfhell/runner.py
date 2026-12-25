@@ -18,7 +18,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 from multivon_eval import JudgeConfig
 
@@ -128,6 +128,7 @@ def run_suite(
     suite_name: str = "mini",
     modality: str = "pdf",
     raster_dpi: int | None = None,
+    pricing: dict[str, Any] | None = None,
 ) -> SuiteReport:
     """Evaluate every case under ``cases_dir`` against ``model_spec``.
 
@@ -137,6 +138,9 @@ def run_suite(
     The returned :class:`SuiteReport` is annotated with the canonical
     ``suite_version`` and ``suite_hash`` from the named suite, so
     consumers can verify the run measured the expected cases.
+
+    ``pricing`` (from :func:`pdfhell.usage.custom_pricing`) is recorded in the
+    report's usage block when the caller registered its own price.
     """
     judge = parse_model_spec(model_spec)
     jobs = list(_load_jobs(cases_dir))
@@ -185,7 +189,7 @@ def run_suite(
     report.modality = modality
     report.raster_dpi = raster_dpi if modality == "pixels" else None
     report.pdfium_build = pdfium
-    report.usage = summarise_usage(tracker, sum(1 for c in scores if not c.api_error))
+    report.usage = summarise_usage(tracker, sum(1 for c in scores if not c.api_error), pricing)
     spec = SUITES.get(suite_name)
     if spec is not None:
         report.suite_version = spec.version

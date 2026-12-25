@@ -64,6 +64,30 @@ def test_price_flag_prices_a_model_missing_from_the_catalog(tmp_path, cases, mon
 
     usage = _run(tmp_path, cases, "google:vision-test-model-b", "--price-per-million", "0.30,2.50")
     assert usage["estimated_cost_usd"] == pytest.approx(6000 * 0.30 / 1e6 + 1500 * 2.50 / 1e6)
+    assert usage["pricing"] == {"source": "--price-per-million", "model": "vision-test-model-b",
+                                "input_per_million": 0.30, "output_per_million": 2.50}
+
+
+def test_price_flag_overrides_the_catalog_and_says_so(tmp_path, cases, monkeypatch, capsys):
+    def fake_vision(*, judge, **kw):
+        _record(judge.provider, judge.model, 1000, 100)
+        return "no answer"
+
+    monkeypatch.setattr(runner_mod, "call_vision", fake_vision)
+    usage = _run(tmp_path, cases, "anthropic: claude-haiku-4-5-flagtest", "--price-per-million", "2,10")
+    # 3000 in at $2/M + 300 out at $10/M, not a catalog rate.
+    assert usage["estimated_cost_usd"] == pytest.approx(3000 * 2 / 1e6 + 300 * 10 / 1e6)
+    assert usage["pricing"]["model"] == "claude-haiku-4-5-flagtest"
+    out = capsys.readouterr().out
+    assert "(--price-per-million $2/$10 per million)" in out
+    assert "list prices" not in out
+
+
+def test_catalog_runs_name_the_catalog(tmp_path, cases, monkeypatch):
+    monkeypatch.setattr(runner_mod, "call_vision",
+                        lambda *, judge, **kw: _record(judge.provider, judge.model, 10, 1) or "x")
+    usage = _run(tmp_path, cases, "anthropic:claude-haiku-4-5")
+    assert usage["pricing"]["source"] == "multivon-eval price catalog"
 
 
 def test_calls_without_usage_leave_tokens_and_cost_unknown(tmp_path, cases, monkeypatch):
@@ -98,6 +122,70 @@ def test_summary_sums_models_and_needs_every_price():
     tracker.record(provider="google", model="vision-test-unpriced", input_tokens=10, output_tokens=1)
     usage = summarise_usage(tracker, answered_calls=3)
     assert usage["complete"] is True and usage["estimated_cost_usd"] is None
+    assert usage["note"].startswith("no price for vision-test-unpriced;")
+
+
+def _tracker_with_calls(k):
+    tracker = CostTracker()
+    for _ in range(k):
+        tracker.record(provider="openai", model="gpt-4o", input_tokens=10, output_tokens=1)
+    return tracker
+
+
+def test_note_when_nothing_was_answered():
+    usage = summarise_usage(_tracker_with_calls(0), answered_calls=0)
+    assert usage["complete"] is False
+    assert usage["note"].startswith("no answered calls")
+    assert "multivon-eval" not in usage["note"]
+
+
+def test_note_when_more_calls_than_answers():
+    usage = summarise_usage(_tracker_with_calls(4), answered_calls=3)
+    assert usage["complete"] is False and usage["input_tokens"] is None
+    assert usage["note"].startswith("more calls reported token counts (4) than cases were answered (3)")
+    assert "4 of 3" not in usage["note"]
+
+
+def test_note_when_some_calls_have_no_counts():
+    usage = summarise_usage(_tracker_with_calls(2), answered_calls=3)
+    assert usage["note"] == "2 of 3 answered calls reported token counts; totals withheld"
+
+
+def _write_run(tmp_path, cases, monkeypatch):
+    monkeypatch.setattr(runner_mod, "call_vision",
+                        lambda *, judge, **kw: _record(judge.provider, judge.model, 1500, 40) or "x")
+    _run(tmp_path, cases, "anthropic:claude-haiku-4-5")
+    return tmp_path / "run.json"
+
+
+def test_report_prints_the_tokens_line(tmp_path, cases, monkeypatch, capsys):
+    path = _write_run(tmp_path, cases, monkeypatch)
+    capsys.readouterr()
+    assert main(["report", str(path)]) == 0
+    assert "tokens: 4,500 in / 120 out over 3 calls; estimated cost $0.0051" in capsys.readouterr().out
+
+
+def test_report_on_a_run_file_without_usage(tmp_path, cases, monkeypatch, capsys):
+    path = _write_run(tmp_path, cases, monkeypatch)
+    raw = json.loads(path.read_text())
+    del raw["usage"]
+    path.write_text(json.dumps(raw))
+    capsys.readouterr()
+    assert main(["report", str(path)]) == 0
+    assert "tokens:" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bad", ["garbage", [1, 2], {"complete": True},
+                                 {"complete": True, "input_tokens": "x", "output_tokens": 1,
+                                  "calls_with_usage": 1, "estimated_cost_usd": 1.0}])
+def test_report_on_a_malformed_usage_block(tmp_path, cases, monkeypatch, capsys, bad):
+    path = _write_run(tmp_path, cases, monkeypatch)
+    raw = json.loads(path.read_text())
+    raw["usage"] = bad
+    path.write_text(json.dumps(raw))
+    capsys.readouterr()
+    assert main(["report", str(path)]) == 0
+    assert "tokens: unknown (malformed usage block in the run file)" in capsys.readouterr().out
 
 
 def test_no_tracker_and_old_run_files():
@@ -117,3 +205,10 @@ def test_bad_price_flag_exits_2(tmp_path, cases, capsys):
                  "--price-per-million", "1", "--quiet", "--out", str(tmp_path / "r.json")])
     assert code == 2
     assert "--price-per-million" in capsys.readouterr().err
+
+
+def test_price_flag_with_a_bad_model_spec_exits_2(tmp_path, cases, capsys):
+    code = main(["run", "--model", "no-provider", "--cases-dir", str(cases),
+                 "--price-per-million", "1,2", "--quiet", "--out", str(tmp_path / "r.json")])
+    assert code == 2
+    assert "provider:model" in capsys.readouterr().err

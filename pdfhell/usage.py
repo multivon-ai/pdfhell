@@ -4,7 +4,8 @@ The counts come from multivon-eval's ``CostTracker``: each vision call
 reports the provider's own token counts (multivon-eval with vision usage
 recording; older versions record nothing, and the run says so). Prices are
 multivon-eval's catalog of basic text rates, or the caller's own via
-``register_price``. A cost is reported only when every answered call has
+``register_price``, which overrides the catalog for that model and is
+recorded in the run file. A cost is reported only when every answered call has
 token counts and every model has a price; otherwise it is ``None``.
 """
 from __future__ import annotations
@@ -14,8 +15,16 @@ import math
 from typing import Any, Iterator
 
 SCOPE = "provider-reported tokens for the model's answer calls"
-PRICING = ("multivon-eval price catalog or --price-per-million; basic uncached "
-           "rates, no batch, cache or tier discounts")
+CATALOG_PRICING = {
+    "source": "multivon-eval price catalog",
+    "rates": "basic uncached list rates; no batch, cache or tier discounts",
+}
+
+
+def custom_pricing(model: str, input_per_million: float, output_per_million: float) -> dict[str, Any]:
+    """Run-file record of a --price-per-million rate (it overrides the catalog)."""
+    return {"source": "--price-per-million", "model": model,
+            "input_per_million": input_per_million, "output_per_million": output_per_million}
 
 
 @contextlib.contextmanager
@@ -54,26 +63,30 @@ def parse_price(text: str) -> tuple[float, float]:
     return rates  # type: ignore[return-value]
 
 
-def summarise_usage(tracker: Any, answered_calls: int) -> dict[str, Any]:
+def summarise_usage(tracker: Any, answered_calls: int,
+                    pricing: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run-file ``usage`` block.
 
     ``answered_calls`` is the number of cases whose provider call returned
-    (cases without an API error). ``complete`` is true when that many calls
-    reported token counts.
+    (cases without an API error). ``complete`` is true when exactly that many
+    calls reported token counts. ``pricing`` is the ``custom_pricing`` record
+    when the caller supplied a rate; otherwise the catalog is named.
     """
+    pricing = pricing or CATALOG_PRICING
     if tracker is None:
-        return {"scope": SCOPE, "pricing": PRICING, "answered_calls": answered_calls,
+        return {"scope": SCOPE, "pricing": pricing, "answered_calls": answered_calls,
                 "calls_with_usage": 0, "complete": False, "input_tokens": None,
                 "output_tokens": None, "estimated_cost_usd": None, "by_model": [],
                 "note": "installed multivon-eval has no cost tracker"}
     by_model = tracker.snapshot().by_model
     calls = sum(u.calls for u in by_model)
     complete = answered_calls > 0 and calls == answered_calls
-    priced = bool(by_model) and all(u.cost_usd is not None for u in by_model)
+    unpriced = sorted({u.model for u in by_model if u.cost_usd is None})
+    priced = bool(by_model) and not unpriced
     cost = math.fsum(u.cost_usd for u in by_model) if complete and priced else None
     block: dict[str, Any] = {
         "scope": SCOPE,
-        "pricing": PRICING,
+        "pricing": pricing,
         "answered_calls": answered_calls,
         "calls_with_usage": calls,
         "complete": complete,
@@ -82,18 +95,40 @@ def summarise_usage(tracker: Any, answered_calls: int) -> dict[str, Any]:
         "estimated_cost_usd": cost,
         "by_model": [u.to_dict() for u in by_model],
     }
-    if not complete:
-        block["note"] = (f"{calls} of {answered_calls} answered calls reported token counts; "
-                         "vision calls report usage only in multivon-eval versions that include multivon-eval#46")
-    elif not priced:
-        block["note"] = "no price for this model; pass --price-per-million IN,OUT"
+    note = _note(calls, answered_calls, unpriced if complete else [])
+    if note:
+        block["note"] = note
     return block
 
 
-def usage_line(usage: dict[str, Any] | None) -> str | None:
+def _note(calls: int, answered_calls: int, unpriced: list[str]) -> str | None:
+    if answered_calls == 0:
+        return "no answered calls (every case hit an API error); nothing to count"
+    if calls > answered_calls:
+        return (f"more calls reported token counts ({calls}) than cases were answered "
+                f"({answered_calls}); totals withheld")
+    if calls == 0:
+        return (f"0 of {answered_calls} answered calls reported token counts; the "
+                "installed multivon-eval may predate vision usage recording (multivon-eval#46)")
+    if calls < answered_calls:
+        return (f"{calls} of {answered_calls} answered calls reported token counts; "
+                "totals withheld")
+    if unpriced:
+        return f"no price for {', '.join(unpriced)}; pass --price-per-million IN,OUT"
+    return None
+
+
+def usage_line(usage: Any) -> str | None:
     """One summary line for the terminal, or None for runs without a block."""
     if not usage:
         return None
+    try:
+        return _usage_line(usage)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return "tokens: unknown (malformed usage block in the run file)"
+
+
+def _usage_line(usage: dict[str, Any]) -> str:
     if not usage.get("complete"):
         return f"tokens: unknown ({usage.get('note', 'no usage recorded')})"
     line = (f"tokens: {usage['input_tokens']:,} in / {usage['output_tokens']:,} out "
@@ -101,4 +136,8 @@ def usage_line(usage: dict[str, Any] | None) -> str | None:
     cost = usage.get("estimated_cost_usd")
     if cost is None:
         return f"{line}; estimated cost unknown ({usage.get('note', 'no price')})"
+    pricing = usage.get("pricing") or {}
+    if pricing.get("source") == "--price-per-million":
+        rates = f"${pricing['input_per_million']:g}/${pricing['output_per_million']:g} per million"
+        return f"{line}; estimated cost ${cost:.4f} (--price-per-million {rates})"
     return f"{line}; estimated cost ${cost:.4f} (list prices, basic rates)"
