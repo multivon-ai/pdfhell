@@ -4,6 +4,8 @@ All notable changes to pdfhell. Follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-25
+
 ### Added
 
 - Run files have a `usage` block: input and output tokens per model as the
