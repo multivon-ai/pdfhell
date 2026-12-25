@@ -13,17 +13,19 @@ from the multimodal evaluators).
 """
 from __future__ import annotations
 
+import contextvars
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 from multivon_eval import JudgeConfig
 
 from .case import HellCase
 from .scorer import CaseScore, SuiteReport, score_case, summarise
 from .suite import SUITES
+from .usage import summarise_usage, track_usage
 from .vision import call_vision
 
 
@@ -126,6 +128,7 @@ def run_suite(
     suite_name: str = "mini",
     modality: str = "pdf",
     raster_dpi: int | None = None,
+    pricing: dict[str, Any] | None = None,
 ) -> SuiteReport:
     """Evaluate every case under ``cases_dir`` against ``model_spec``.
 
@@ -135,6 +138,10 @@ def run_suite(
     The returned :class:`SuiteReport` is annotated with the canonical
     ``suite_version`` and ``suite_hash`` from the named suite, so
     consumers can verify the run measured the expected cases.
+
+    ``pricing`` (from :func:`pdfhell.usage.custom_pricing`) is applied to that
+    model's token counts and recorded in the report's usage block; the
+    process-wide price catalog is not changed.
     """
     judge = parse_model_spec(model_spec)
     jobs = list(_load_jobs(cases_dir))
@@ -157,8 +164,11 @@ def run_suite(
     elif modality != "pdf":
         raise ValueError(f"unknown modality {modality!r}; use 'pdf' or 'pixels'")
     scores: list[CaseScore] = []
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {pool.submit(_ask_model, job, judge): job for job in jobs}
+    with track_usage() as tracker, ThreadPoolExecutor(max_workers=workers) as pool:
+        # Worker threads do not inherit context variables; copy the context
+        # so each vision call reports its tokens to this run's tracker.
+        futures = {pool.submit(contextvars.copy_context().run, _ask_model, job, judge): job
+                   for job in jobs}
         completed = 0
         for fut in as_completed(futures):
             job = futures[fut]
@@ -180,6 +190,7 @@ def run_suite(
     report.modality = modality
     report.raster_dpi = raster_dpi if modality == "pixels" else None
     report.pdfium_build = pdfium
+    report.usage = summarise_usage(tracker, sum(1 for c in scores if not c.api_error), pricing)
     spec = SUITES.get(suite_name)
     if spec is not None:
         report.suite_version = spec.version

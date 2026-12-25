@@ -263,6 +263,9 @@ class SuiteReport:
     modality: str = "pdf"
     raster_dpi: int | None = None  # set only for modality="pixels"
     pdfium_build: str = ""  # rasteriser build, recorded for honesty
+    # Token counts and estimated cost (pdfhell.usage.summarise_usage); None
+    # for reports built without a run, e.g. from an old run file.
+    usage: dict[str, Any] | None = None
 
     # ─── Confidence intervals ──────────────────────────────────────────────
 
@@ -308,6 +311,7 @@ class SuiteReport:
             "modality": self.modality,
             "raster_dpi": self.raster_dpi,
             "pdfium_build": self.pdfium_build,
+            "usage": self.usage,
             "cases": [c.to_dict() for c in self.cases],
         }
 

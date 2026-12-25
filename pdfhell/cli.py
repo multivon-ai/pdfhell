@@ -26,6 +26,7 @@ from .junit import report_to_junit
 from .runner import parse_model_spec, run_suite
 from .scorer import SuiteReport
 from .suite import SUITES, build_suite
+from .usage import custom_pricing, parse_price, usage_line
 
 
 def _cmd_list_traps(args: argparse.Namespace) -> int:
@@ -126,6 +127,19 @@ def _cmd_run(args: argparse.Namespace) -> int:
                   file=sys.stderr)
             return 2
 
+    pricing = None
+    if args.price_per_million:
+        try:
+            model = parse_model_spec(args.model).model
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        try:
+            rates = parse_price(args.price_per_million)
+        except ValueError as exc:
+            print(f"error: --price-per-million: {exc}", file=sys.stderr)
+            return 2
+        pricing = custom_pricing(model, *rates)
     modality = "pixels" if args.pixels else "pdf"
     mode_note = f" [pixels-only @ {args.dpi} dpi]" if args.pixels else ""
     print(f"running {args.model} against {args.suite} suite at {cases_dir}{mode_note}")
@@ -137,6 +151,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         suite_name=args.suite,
         modality=modality,
         raster_dpi=args.dpi if args.pixels else None,
+        pricing=pricing,
     )
     out_path = (Path(args.out).resolve() if args.out
                 else _default_run_path(args.model, args.suite, modality=modality))
@@ -184,6 +199,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
             modality=raw.get("modality", "pdf"),
             raster_dpi=raw.get("raster_dpi"),
             pdfium_build=raw.get("pdfium_build", ""),
+            usage=raw.get("usage"),
         )
     except (KeyError, TypeError) as exc:
         print(
@@ -209,6 +225,9 @@ def _print_report(report: SuiteReport) -> None:
     ci_lo, ci_hi = report.pass_rate_ci
     print(f"pass: {passes}/{report.n}  ({report.pass_rate:.1%}, 95% CI [{ci_lo:.1%}, {ci_hi:.1%}])")
     print(f"refused: {report.refused_rate:.1%}")
+    tokens = usage_line(report.usage)
+    if tokens:
+        print(tokens)
 
     # Loud warning when API errors are non-trivial. A pass_rate computed
     # over a run where every (or most) calls hit a 4xx is a leaderboard
@@ -328,6 +347,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--fail-threshold",
         type=float,
         help="exit nonzero if pass_rate is below this fraction (0.0–1.0); for CI gates",
+    )
+    p_run.add_argument(
+        "--price-per-million",
+        metavar="IN,OUT",
+        help=("USD per million input and output tokens for --model; overrides "
+              "multivon-eval's catalog price and is recorded in the run file"),
     )
     p_run.set_defaults(func=_cmd_run)
 

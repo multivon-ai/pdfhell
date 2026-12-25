@@ -4,6 +4,35 @@ All notable changes to pdfhell. Follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### Added
+
+- Run files have a `usage` block: input and output tokens per model as the
+  provider reported them, the number of answered calls and how many of them
+  reported tokens, and an estimated cost. `pdfhell run` and `pdfhell report`
+  print it as a `tokens:` line. The cost uses multivon-eval's price catalog
+  (basic list rates, no batch or cache discounts) and is `null` unless every
+  answered call reported tokens and the model has a price.
+- `pdfhell run --price-per-million IN,OUT` sets the price for `--model` in
+  USD per million input and output tokens. It overrides multivon-eval's
+  catalog price for that model in this run only; the catalog itself is not
+  changed, so a later run in the same process uses catalog prices again.
+  `run_suite(pricing=custom_pricing(...))` applies the rate the same way. The
+  run file records the rates under
+  `usage.pricing`, and the `tokens:` line names them instead of saying
+  "list prices".
+- Token counts need a multivon-eval that records vision usage
+  (multivon-eval#46). With an older one the block says
+  "0 of N answered calls reported token counts" and the cost is `null`.
+  Runs where no call was answered, or where more calls reported counts than
+  cases were answered, get their own note. An unpriced model is named.
+- `pdfhell report` prints `tokens: unknown (malformed usage block in the
+  run file)` for a usage block it cannot read, instead of a traceback.
+
+### Fixed
+
+- Worker threads now run each case in a copy of the caller's context, so
+  multivon-eval's per-run cost tracker sees the vision calls.
+
 ## [0.6.2] — 2026-09-17
 
 ### Fixed
