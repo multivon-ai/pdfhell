@@ -14,7 +14,10 @@ All notable changes to pdfhell. Follows [Keep a Changelog](https://keepachangelo
   answered call reported tokens and the model has a price.
 - `pdfhell run --price-per-million IN,OUT` sets the price for `--model` in
   USD per million input and output tokens. It overrides multivon-eval's
-  catalog price for that model. The run file records the rates under
+  catalog price for that model in this run only; the catalog itself is not
+  changed, so a later run in the same process uses catalog prices again.
+  `run_suite(pricing=custom_pricing(...))` applies the rate the same way. The
+  run file records the rates under
   `usage.pricing`, and the `tokens:` line names them instead of saying
   "list prices".
 - Token counts need a multivon-eval that records vision usage

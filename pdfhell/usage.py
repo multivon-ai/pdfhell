@@ -3,10 +3,11 @@
 The counts come from multivon-eval's ``CostTracker``: each vision call
 reports the provider's own token counts (multivon-eval with vision usage
 recording; older versions record nothing, and the run says so). Prices are
-multivon-eval's catalog of basic text rates, or the caller's own via
-``register_price``, which overrides the catalog for that model and is
-recorded in the run file. A cost is reported only when every answered call has
-token counts and every model has a price; otherwise it is ``None``.
+multivon-eval's catalog of basic text rates, or the caller's own rate
+(``custom_pricing``), which this module applies to that model's token counts
+itself, without touching multivon-eval's process-wide catalog, and records in
+the run file. A cost is reported only when every answered call has token
+counts and every model has a price; otherwise it is ``None``.
 """
 from __future__ import annotations
 
@@ -43,15 +44,6 @@ def track_usage() -> Iterator[Any]:
         reset_token(token)
 
 
-def register_price(model: str, input_per_million: float, output_per_million: float) -> None:
-    """Price ``model`` (the id after ``provider:``) in USD per million tokens."""
-    try:
-        from multivon_eval.costs import ModelPricing, register_pricing
-    except ImportError as exc:
-        raise ValueError("installed multivon-eval cannot register prices; upgrade it") from exc
-    register_pricing(model, ModelPricing(input_per_million, output_per_million))
-
-
 def parse_price(text: str) -> tuple[float, float]:
     """Parse ``"IN,OUT"`` (USD per million tokens) into two finite floats >= 0."""
     parts = text.split(",")
@@ -70,30 +62,37 @@ def summarise_usage(tracker: Any, answered_calls: int,
     ``answered_calls`` is the number of cases whose provider call returned
     (cases without an API error). ``complete`` is true when exactly that many
     calls reported token counts. ``pricing`` is the ``custom_pricing`` record
-    when the caller supplied a rate; otherwise the catalog is named.
+    when the caller supplied a rate: it is applied here to that model's rows
+    (overriding the catalog for this run only); otherwise the catalog is named.
     """
-    pricing = pricing or CATALOG_PRICING
     if tracker is None:
+        pricing = pricing or CATALOG_PRICING
         return {"scope": SCOPE, "pricing": pricing, "answered_calls": answered_calls,
                 "calls_with_usage": 0, "complete": False, "input_tokens": None,
                 "output_tokens": None, "estimated_cost_usd": None, "by_model": [],
                 "note": "installed multivon-eval has no cost tracker"}
-    by_model = tracker.snapshot().by_model
-    calls = sum(u.calls for u in by_model)
+    rows = [u.to_dict() for u in tracker.snapshot().by_model]
+    if pricing:
+        for row in rows:
+            if row["model"] == pricing["model"]:
+                row["cost_usd"] = (row["input_tokens"] * pricing["input_per_million"]
+                                   + row["output_tokens"] * pricing["output_per_million"]) / 1e6
+    pricing = pricing or CATALOG_PRICING
+    calls = sum(r["calls"] for r in rows)
     complete = answered_calls > 0 and calls == answered_calls
-    unpriced = sorted({u.model for u in by_model if u.cost_usd is None})
-    priced = bool(by_model) and not unpriced
-    cost = math.fsum(u.cost_usd for u in by_model) if complete and priced else None
+    unpriced = sorted({r["model"] for r in rows if r["cost_usd"] is None})
+    priced = bool(rows) and not unpriced
+    cost = math.fsum(r["cost_usd"] for r in rows) if complete and priced else None
     block: dict[str, Any] = {
         "scope": SCOPE,
         "pricing": pricing,
         "answered_calls": answered_calls,
         "calls_with_usage": calls,
         "complete": complete,
-        "input_tokens": sum(u.input_tokens for u in by_model) if complete else None,
-        "output_tokens": sum(u.output_tokens for u in by_model) if complete else None,
+        "input_tokens": sum(r["input_tokens"] for r in rows) if complete else None,
+        "output_tokens": sum(r["output_tokens"] for r in rows) if complete else None,
         "estimated_cost_usd": cost,
-        "by_model": [u.to_dict() for u in by_model],
+        "by_model": rows,
     }
     note = _note(calls, answered_calls, unpriced if complete else [])
     if note:
@@ -130,12 +129,12 @@ def usage_line(usage: Any) -> str | None:
 
 def _usage_line(usage: dict[str, Any]) -> str:
     if not usage.get("complete"):
-        return f"tokens: unknown ({usage.get('note', 'no usage recorded')})"
+        return f"tokens: unknown ({usage.get('note') or 'no usage recorded'})"
     line = (f"tokens: {usage['input_tokens']:,} in / {usage['output_tokens']:,} out "
             f"over {usage['calls_with_usage']} calls")
     cost = usage.get("estimated_cost_usd")
     if cost is None:
-        return f"{line}; estimated cost unknown ({usage.get('note', 'no price')})"
+        return f"{line}; estimated cost unknown ({usage.get('note') or 'no price'})"
     pricing = usage.get("pricing") or {}
     if pricing.get("source") == "--price-per-million":
         rates = f"${pricing['input_per_million']:g}/${pricing['output_per_million']:g} per million"

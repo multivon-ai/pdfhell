@@ -139,8 +139,9 @@ def run_suite(
     ``suite_version`` and ``suite_hash`` from the named suite, so
     consumers can verify the run measured the expected cases.
 
-    ``pricing`` (from :func:`pdfhell.usage.custom_pricing`) is recorded in the
-    report's usage block when the caller registered its own price.
+    ``pricing`` (from :func:`pdfhell.usage.custom_pricing`) is applied to that
+    model's token counts and recorded in the report's usage block; the
+    process-wide price catalog is not changed.
     """
     judge = parse_model_spec(model_spec)
     jobs = list(_load_jobs(cases_dir))

@@ -26,7 +26,7 @@ from .junit import report_to_junit
 from .runner import parse_model_spec, run_suite
 from .scorer import SuiteReport
 from .suite import SUITES, build_suite
-from .usage import custom_pricing, parse_price, register_price, usage_line
+from .usage import custom_pricing, parse_price, usage_line
 
 
 def _cmd_list_traps(args: argparse.Namespace) -> int:
@@ -136,7 +136,6 @@ def _cmd_run(args: argparse.Namespace) -> int:
             return 2
         try:
             rates = parse_price(args.price_per_million)
-            register_price(model, *rates)
         except ValueError as exc:
             print(f"error: --price-per-million: {exc}", file=sys.stderr)
             return 2

@@ -13,7 +13,7 @@ import pytest
 from multivon_eval.costs import CostTracker
 from pdfhell import runner as runner_mod
 from pdfhell.cli import main
-from pdfhell.usage import parse_price, summarise_usage, usage_line
+from pdfhell.usage import custom_pricing, parse_price, summarise_usage, usage_line
 
 
 def _record(provider, model, inp, out):
@@ -74,10 +74,12 @@ def test_price_flag_overrides_the_catalog_and_says_so(tmp_path, cases, monkeypat
         return "no answer"
 
     monkeypatch.setattr(runner_mod, "call_vision", fake_vision)
-    usage = _run(tmp_path, cases, "anthropic: claude-haiku-4-5-flagtest", "--price-per-million", "2,10")
+    # claude-haiku-4-5 is in the catalog ($1/$5); the flag must win.
+    usage = _run(tmp_path, cases, "anthropic:claude-haiku-4-5", "--price-per-million", "2,10")
     # 3000 in at $2/M + 300 out at $10/M, not a catalog rate.
     assert usage["estimated_cost_usd"] == pytest.approx(3000 * 2 / 1e6 + 300 * 10 / 1e6)
-    assert usage["pricing"]["model"] == "claude-haiku-4-5-flagtest"
+    assert usage["by_model"][0]["cost_usd"] == pytest.approx(3000 * 2 / 1e6 + 300 * 10 / 1e6)
+    assert usage["pricing"]["model"] == "claude-haiku-4-5"
     out = capsys.readouterr().out
     assert "(--price-per-million $2/$10 per million)" in out
     assert "list prices" not in out
@@ -212,3 +214,43 @@ def test_price_flag_with_a_bad_model_spec_exits_2(tmp_path, cases, capsys):
                  "--price-per-million", "1,2", "--quiet", "--out", str(tmp_path / "r.json")])
     assert code == 2
     assert "provider:model" in capsys.readouterr().err
+
+
+def test_a_custom_rate_does_not_leak_into_the_next_run(tmp_path, cases, monkeypatch):
+    # Two runs in one process: the second has no flag and must use the catalog.
+    monkeypatch.setattr(runner_mod, "call_vision",
+                        lambda *, judge, **kw: _record(judge.provider, judge.model, 1000, 100) or "x")
+    first = _run(tmp_path, cases, "anthropic:claude-haiku-4-5", "--price-per-million", "2,10")
+    assert first["estimated_cost_usd"] == pytest.approx(3000 * 2 / 1e6 + 300 * 10 / 1e6)
+    second = _run(tmp_path, cases, "anthropic:claude-haiku-4-5")
+    assert second["pricing"]["source"] == "multivon-eval price catalog"
+    # Catalog list price for claude-haiku-4-5: $1 in, $5 out per million.
+    assert second["estimated_cost_usd"] == pytest.approx(3000 * 1 / 1e6 + 300 * 5 / 1e6)
+
+
+def test_run_suite_applies_the_pricing_it_records(cases, monkeypatch):
+    # A Python caller passing pricing to run_suite (no CLI) gets that rate applied.
+    monkeypatch.setattr(runner_mod, "call_vision",
+                        lambda *, judge, **kw: _record(judge.provider, judge.model, 1000, 100) or "x")
+    report = runner_mod.run_suite(cases, "google:vision-test-model-c", workers=2, progress=False,
+                                  pricing=custom_pricing("vision-test-model-c", 0.5, 4.0))
+    assert report.usage["pricing"]["source"] == "--price-per-million"
+    assert report.usage["estimated_cost_usd"] == pytest.approx(3000 * 0.5 / 1e6 + 300 * 4.0 / 1e6)
+
+
+def test_custom_rate_prices_only_its_own_model():
+    tracker = CostTracker()
+    tracker.record(provider="openai", model="gpt-4o", input_tokens=1_000_000, output_tokens=0)
+    tracker.record(provider="google", model="vision-test-unpriced", input_tokens=1_000_000,
+                   output_tokens=1_000_000)
+    usage = summarise_usage(tracker, answered_calls=2,
+                            pricing=custom_pricing("vision-test-unpriced", 1.0, 2.0))
+    # gpt-4o keeps its catalog $2.50 per million input; the custom model costs $1 + $2.
+    assert usage["estimated_cost_usd"] == pytest.approx(2.50 + 3.0)
+
+
+def test_null_note_is_treated_as_missing():
+    assert usage_line({"complete": False, "note": None}) == "tokens: unknown (no usage recorded)"
+    line = usage_line({"complete": True, "input_tokens": 1, "output_tokens": 1,
+                       "calls_with_usage": 1, "estimated_cost_usd": None, "note": None})
+    assert line.endswith("estimated cost unknown (no price)")
