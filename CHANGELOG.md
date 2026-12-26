@@ -23,9 +23,10 @@ All notable changes to pdfhell. Follows [Keep a Changelog](https://keepachangelo
   `usage.pricing`, and the `tokens:` line names them instead of saying
   "list prices".
 - The usage block carries a `note`, printed on the `tokens:` line, when no
-  call was answered, when more calls reported token counts than cases were
-  answered (totals are then withheld), or when a model has no price (the
-  note names the model).
+  call was answered, when none or only some of the answered calls reported
+  token counts, when more calls reported token counts than cases were
+  answered (token totals are withheld in all of these), or when a model has
+  no price (the note names the model).
 - `pdfhell report` prints `tokens: unknown (malformed usage block in the
   run file)` for a usage block it cannot read, instead of a traceback.
 
