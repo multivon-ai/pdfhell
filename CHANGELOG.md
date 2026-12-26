@@ -4,6 +4,8 @@ All notable changes to pdfhell. Follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-27
+
 ### Added
 
 - Run files have a `usage` block: input and output tokens per model as the
@@ -20,13 +22,21 @@ All notable changes to pdfhell. Follows [Keep a Changelog](https://keepachangelo
   run file records the rates under
   `usage.pricing`, and the `tokens:` line names them instead of saying
   "list prices".
-- Token counts need a multivon-eval that records vision usage
-  (multivon-eval#46). With an older one the block says
-  "0 of N answered calls reported token counts" and the cost is `null`.
-  Runs where no call was answered, or where more calls reported counts than
-  cases were answered, get their own note. An unpriced model is named.
+- The usage block carries a `note`, printed on the `tokens:` line, when no
+  call was answered, when none or only some of the answered calls reported
+  token counts, when more calls reported token counts than cases were
+  answered (token totals are withheld in all of these), or when a model has
+  no price (the note names the model).
 - `pdfhell report` prints `tokens: unknown (malformed usage block in the
   run file)` for a usage block it cannot read, instead of a traceback.
+
+### Changed
+
+- pdfhell now requires `multivon-eval>=0.21.0` (was `>=0.9.1`).
+  Token counts need 0.21.0, which records vision usage
+  (multivon-eval#46). With an older multivon-eval the usage block would say
+  "0 of N answered calls reported token counts" and the cost would be
+  `null`.
 
 ### Fixed
 
