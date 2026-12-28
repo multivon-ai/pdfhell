@@ -4,7 +4,7 @@ All notable changes to pdfhell. Follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
-## [0.7.0] — 2026-12-27
+## [0.7.0] — 2026-12-28
 
 ### Added
 
