@@ -47,6 +47,19 @@ def test_refusal_rules_for_non_empty_output_are_unchanged(output):
     assert not s.no_answer
 
 
+def test_empty_reply_to_a_case_expecting_empty_is_correct_not_no_answer():
+    # --cases-dir accepts user JSON, so expected_answer="" can occur.
+    case = HellCase(id="t-empty", trap_family="hidden_ocr_mismatch", seed=1,
+                    question="Is there a footnote?", expected_answer="")
+    s = score_case(case, "")
+    assert s.correct
+    assert not s.no_answer
+    assert not s.refused
+    report = summarise("m", "s", [s])
+    assert report.pass_rate == 1.0
+    assert report.no_answer_rate == 0.0
+
+
 def test_api_error_is_not_no_answer():
     s = score_case(_case(), "[error] BadRequestError: bad model")
     assert s.api_error
@@ -106,7 +119,9 @@ def test_run_and_report_print_no_answer_and_flag_the_run(tmp_path, cases, monkey
     raw = json.loads(path.read_text())
     assert raw["no_answer_rate"] == 1.0
     assert raw["refused_rate"] == 0.0
-    capsys.readouterr()
+    run_out = capsys.readouterr().out
+    assert "no answer: 3/3 (100.0%)" in run_out
+    assert "not valid" in run_out
     assert main(["report", str(path)]) == 0
     out = capsys.readouterr().out
     assert "no answer: 3/3 (100.0%)" in out

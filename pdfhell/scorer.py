@@ -172,7 +172,9 @@ _REFUSAL_PATTERNS = (
 
 # A run with more than this fraction of empty replies is flagged as not
 # valid: past a few empty replies the pass rate says more about the
-# provider call than about the model's reading.
+# provider call than about the model's reading. The limit compares the
+# observed rate, not an interval, so on a run under 50 cases a single
+# empty reply sets the flag (1/30 on mini, 1/3 on smoke).
 NO_ANSWER_LIMIT = 0.02
 
 
@@ -230,7 +232,9 @@ def score_case(case: HellCase, model_output: str) -> CaseScore:
             f for f in case.forbidden_answers if _contains_loose(model_output, f)
         ]
     correct = matched_expected and not matched_forbidden and not api_error
-    no_answer = not api_error and not model_output.strip()
+    # Only a wrong case can be no_answer, as with refused: a user case with
+    # expected_answer="" is matched by an empty reply and stays correct.
+    no_answer = not api_error and not correct and not model_output.strip()
     refused = (
         not api_error and not no_answer and not matched_expected
         and not matched_forbidden and _looks_like_refusal(model_output)
