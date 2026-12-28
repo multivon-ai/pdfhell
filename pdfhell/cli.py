@@ -24,7 +24,7 @@ from .case import HellCase
 from .generators import TRAP_FAMILIES, generate_case
 from .junit import report_to_junit
 from .runner import parse_model_spec, run_suite
-from .scorer import SuiteReport
+from .scorer import NO_ANSWER_LIMIT, SuiteReport
 from .suite import SUITES, build_suite
 from .usage import custom_pricing, parse_price, usage_line
 
@@ -195,6 +195,8 @@ def _cmd_report(args: argparse.Namespace) -> int:
             per_trap_pass=raw["per_trap_pass"],
             per_trap_fell_for_trap=raw["per_trap_fell_for_trap"],
             refused_rate=raw["refused_rate"],
+            api_error_rate=raw.get("api_error_rate", 0.0),
+            no_answer_rate=raw.get("no_answer_rate"),
             cases=[],  # not needed for printing the summary
             modality=raw.get("modality", "pdf"),
             raster_dpi=raw.get("raster_dpi"),
@@ -212,6 +214,20 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_no_answer(report: SuiteReport) -> None:
+    rate = report.no_answer_rate
+    if rate is None:
+        print("no answer: not recorded in this run file (empty replies count as refused)")
+        return
+    n_empty = (sum(1 for c in report.cases if c.no_answer) if report.cases
+               else int(round(rate * report.n)))
+    print(f"no answer: {n_empty}/{report.n} ({rate:.1%})")
+    if report.exceeds_no_answer_limit:
+        print(f"⚠ not valid: more than {NO_ANSWER_LIMIT:.0%} of the replies were empty. "
+              "Empty replies are scored wrong, so the pass rate above is a lower bound; "
+              "check the model's output budget and the provider's finish reason, then re-run.")
+
+
 def _print_report(report: SuiteReport) -> None:
     print(f"PDF Hell {report.suite} suite — n={report.n}")
     print()
@@ -225,6 +241,7 @@ def _print_report(report: SuiteReport) -> None:
     ci_lo, ci_hi = report.pass_rate_ci
     print(f"pass: {passes}/{report.n}  ({report.pass_rate:.1%}, 95% CI [{ci_lo:.1%}, {ci_hi:.1%}])")
     print(f"refused: {report.refused_rate:.1%}")
+    _print_no_answer(report)
     tokens = usage_line(report.usage)
     if tokens:
         print(tokens)

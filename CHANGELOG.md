@@ -28,7 +28,24 @@ All notable changes to pdfhell. Follows [Keep a Changelog](https://keepachangelo
 - `pdfhell report` prints `tokens: unknown (malformed usage block in the
   run file)` for a usage block it cannot read, instead of a traceback.
 
+### Changed
+
+- An empty or whitespace-only reply is now scored `no_answer`, not
+  `refused`. Before, any output under 4 characters counted as a refusal, so
+  a model that returned nothing looked like one that declined. Both are
+  still scored wrong, so pass rates do not move; `refused_rate` now counts
+  only non-empty refusals. Run files gain `no_answer_rate` and a per-case
+  `no_answer` flag; `pdfhell run` and `pdfhell report` print a
+  `no answer: k/n` line and flag the run as not valid when more than 2% of
+  replies are empty (`pdfhell.scorer.NO_ANSWER_LIMIT`). JUnit output marks
+  these cases as failures of type `no_answer` instead of `hallucination`.
+  Old run files show `no answer: not recorded in this run file`.
+
 ### Fixed
+
+- `pdfhell report` on a run file now prints the API error line. It read
+  `api_error_rate` as 0 for every file, so a run where the provider
+  rejected calls looked clean.
 
 - Worker threads now run each case in a copy of the caller's context, so
   multivon-eval's per-run cost tracker sees the vision calls.
