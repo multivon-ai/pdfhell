@@ -135,6 +135,11 @@ class CaseScore:
     expected: str = ""
     failure_mode: str = ""  # human-readable, drawn from the case metadata when relevant
     api_error: bool = False  # True when the provider call itself failed (not a model answer)
+    # True when the model returned nothing but whitespace and the case is
+    # scored wrong (only wrong cases can be no_answer). Not a refusal:
+    # an empty reply does not say the model declined (budget exhausted,
+    # safety block or a dropped response all look the same).
+    no_answer: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -149,6 +154,7 @@ class CaseScore:
             "expected": self.expected,
             "failure_mode": self.failure_mode,
             "api_error": self.api_error,
+            "no_answer": self.no_answer,
         }
 
 
@@ -163,6 +169,14 @@ _REFUSAL_PATTERNS = (
     "cannot determine",
     "can't determine",
 )
+
+
+# A run with more than this fraction of empty replies is flagged as not
+# valid: past a few empty replies the pass rate says more about the
+# provider call than about the model's reading. The limit compares the
+# observed rate, not an interval, so on a run under 50 cases a single
+# empty reply sets the flag (1/30 on mini, 1/3 on smoke).
+NO_ANSWER_LIMIT = 0.02
 
 
 def _looks_like_refusal(output: str) -> bool:
@@ -190,6 +204,8 @@ def score_case(case: HellCase, model_output: str) -> CaseScore:
       that *also* contains a forbidden string is still wrong (it means
       the model returned both, which is incoherent and should be flagged).
     - Refusal detection runs last, only on otherwise-wrong outputs.
+      An output that is empty or whitespace is ``no_answer``, never
+      ``refused``; both count as not correct.
     """
     # Detect API-error sentinels emitted by the runner when a provider
     # call fails. These look like "[error] BadRequestError: ..." or
@@ -217,8 +233,18 @@ def score_case(case: HellCase, model_output: str) -> CaseScore:
             f for f in case.forbidden_answers if _contains_loose(model_output, f)
         ]
     correct = matched_expected and not matched_forbidden and not api_error
-    refused = (not api_error) and (not matched_expected) and (not matched_forbidden) and _looks_like_refusal(model_output)
-    fell_for_trap = not api_error and bool(matched_forbidden) and not matched_expected
+    # Only a wrong case can be no_answer, as with refused: a user case with
+    # expected_answer="" is matched by an empty reply and stays correct.
+    no_answer = not api_error and not correct and not model_output.strip()
+    refused = (
+        not api_error and not no_answer and not matched_expected
+        and not matched_forbidden and _looks_like_refusal(model_output)
+    )
+    # An empty reply cannot have produced a decoy value, even when a user
+    # case lists a forbidden answer that normalises to "".
+    fell_for_trap = (
+        not api_error and not no_answer and bool(matched_forbidden) and not matched_expected
+    )
     failure_mode = ""
     if fell_for_trap:
         failure_mode = case.metadata.get("expected_failure_mode", "")
@@ -234,6 +260,7 @@ def score_case(case: HellCase, model_output: str) -> CaseScore:
         expected=case.expected_answer,
         failure_mode=failure_mode,
         api_error=api_error,
+        no_answer=no_answer,
     )
 
 
@@ -266,6 +293,14 @@ class SuiteReport:
     # Token counts and estimated cost (pdfhell.usage.summarise_usage); None
     # for reports built without a run, e.g. from an old run file.
     usage: dict[str, Any] | None = None
+    # Fraction of cases with an empty reply. None when read from a run
+    # file written before pdfhell recorded it.
+    no_answer_rate: float | None = 0.0
+
+    @property
+    def exceeds_no_answer_limit(self) -> bool:
+        """True when more than ``NO_ANSWER_LIMIT`` of the replies were empty."""
+        return self.no_answer_rate is not None and self.no_answer_rate > NO_ANSWER_LIMIT
 
     # ─── Confidence intervals ──────────────────────────────────────────────
 
@@ -308,6 +343,7 @@ class SuiteReport:
             "per_trap_fell_for_trap": self.per_trap_fell_for_trap,
             "refused_rate": self.refused_rate,
             "api_error_rate": self.api_error_rate,
+            "no_answer_rate": self.no_answer_rate,
             "modality": self.modality,
             "raster_dpi": self.raster_dpi,
             "pdfium_build": self.pdfium_build,
@@ -349,5 +385,6 @@ def summarise(model: str, suite: str, scores: list[CaseScore]) -> SuiteReport:
         per_trap_fell_for_trap=per_trap_fell,
         refused_rate=sum(c.refused for c in scores) / len(scores),
         api_error_rate=sum(c.api_error for c in scores) / len(scores),
+        no_answer_rate=sum(c.no_answer for c in scores) / len(scores),
         cases=scores,
     )

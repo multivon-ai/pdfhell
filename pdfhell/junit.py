@@ -11,6 +11,7 @@ that everyone parses. We classify outcomes as:
 - ``correct=True``    → passing testcase, no children
 - ``fell_for_trap``   → ``<failure>`` (this is the diagnostic signal)
 - ``refused``         → ``<skipped>`` (model wouldn't answer — not a quality fail)
+- ``no_answer``       → ``<failure type="no_answer">`` (empty reply; scored wrong)
 - everything else     → ``<failure>``
 
 We deliberately don't emit ``<error>`` — pdfhell's upstream errors
@@ -65,7 +66,12 @@ def report_to_junit(report: SuiteReport) -> str:
             skipped_el = ET.SubElement(case_el, "skipped", {"message": "model refused"})
             skipped_el.text = c.model_output[:200]
         elif not c.correct:
-            kind = "fell_for_trap" if c.fell_for_trap else "hallucination"
+            if c.fell_for_trap:
+                kind = "fell_for_trap"
+            elif c.no_answer:
+                kind = "no_answer"
+            else:
+                kind = "hallucination"
             failure_el = ET.SubElement(
                 case_el,
                 "failure",
