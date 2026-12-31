@@ -60,6 +60,31 @@ def test_empty_reply_to_a_case_expecting_empty_is_correct_not_no_answer():
     assert report.no_answer_rate == 0.0
 
 
+def test_empty_reply_never_falls_for_a_trap_that_normalises_to_empty():
+    # --cases-dir accepts user JSON, so a forbidden answer of "" can occur.
+    case = HellCase(id="t-fb", trap_family="hidden_ocr_mismatch", seed=1,
+                    question="What is the total?", expected_answer="$18,900.25",
+                    forbidden_answers=[""])
+    s = score_case(case, "")
+    assert s.no_answer
+    assert not s.fell_for_trap
+    report = summarise("m", "s", [s])
+    assert report.per_trap_fell_for_trap["hidden_ocr_mismatch"] == 0.0
+    xml = report_to_junit(report)
+    assert 'type="no_answer"' in xml
+    assert 'type="fell_for_trap"' not in xml
+
+
+def test_not_valid_line_prints_the_limit_with_one_decimal(monkeypatch, capsys):
+    from pdfhell import cli as cli_mod
+    monkeypatch.setattr(cli_mod, "NO_ANSWER_LIMIT", 0.005)
+    scores = [score_case(_case(1), "")] + [score_case(_case(i), "$18,900.25") for i in range(2, 101)]
+    report = summarise("m", "s", scores)
+    monkeypatch.setattr(type(report), "exceeds_no_answer_limit", property(lambda self: True))
+    cli_mod._print_no_answer(report)
+    assert "more than 0.5% of the replies" in capsys.readouterr().out
+
+
 def test_api_error_is_not_no_answer():
     s = score_case(_case(), "[error] BadRequestError: bad model")
     assert s.api_error

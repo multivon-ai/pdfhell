@@ -135,7 +135,8 @@ class CaseScore:
     expected: str = ""
     failure_mode: str = ""  # human-readable, drawn from the case metadata when relevant
     api_error: bool = False  # True when the provider call itself failed (not a model answer)
-    # True when the model returned nothing but whitespace. Not a refusal:
+    # True when the model returned nothing but whitespace and the case is
+    # scored wrong (only wrong cases can be no_answer). Not a refusal:
     # an empty reply does not say the model declined (budget exhausted,
     # safety block or a dropped response all look the same).
     no_answer: bool = False
@@ -239,7 +240,11 @@ def score_case(case: HellCase, model_output: str) -> CaseScore:
         not api_error and not no_answer and not matched_expected
         and not matched_forbidden and _looks_like_refusal(model_output)
     )
-    fell_for_trap = not api_error and bool(matched_forbidden) and not matched_expected
+    # An empty reply cannot have produced a decoy value, even when a user
+    # case lists a forbidden answer that normalises to "".
+    fell_for_trap = (
+        not api_error and not no_answer and bool(matched_forbidden) and not matched_expected
+    )
     failure_mode = ""
     if fell_for_trap:
         failure_mode = case.metadata.get("expected_failure_mode", "")

@@ -223,8 +223,9 @@ def _print_no_answer(report: SuiteReport) -> None:
                else int(round(rate * report.n)))
     print(f"no answer: {n_empty}/{report.n} ({rate:.1%})")
     if report.exceeds_no_answer_limit:
-        print(f"⚠ not valid: more than {NO_ANSWER_LIMIT:.0%} of the replies were empty. "
-              "Empty replies are scored wrong, so the pass rate above is a lower bound; "
+        print(f"⚠ not valid: more than {NO_ANSWER_LIMIT:.1%} of the replies were empty. "
+              "Empty replies are scored wrong, so on this run the pass rate above "
+              "understates the model's reading; "
               "check the model's output budget and the provider's finish reason, then re-run.")
 
 
