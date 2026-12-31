@@ -15,8 +15,8 @@ All notable changes to pdfhell. Follows [Keep a Changelog](https://keepachangelo
   `no answer: k/n` line and flag the run as not valid when more than 2% of
   replies are empty (`pdfhell.scorer.NO_ANSWER_LIMIT`). The limit compares
   the observed rate, so on a run under 50 cases one empty reply sets the
-  flag (1/30 on `mini`, 1/3 on `smoke`). A case whose expected answer is
-  empty and whose reply is empty stays correct and is not `no_answer`.
+  flag (1/30 on `mini`, 1/3 on `smoke`). Only a wrong case can be
+  `no_answer`, and an empty reply never counts as falling for a trap.
   Old run files show `no answer: not recorded in this run file`.
 - JUnit output: an empty reply moves from `<skipped message="model
   refused">` to `<failure type="no_answer">`. A CI job that fails on any
