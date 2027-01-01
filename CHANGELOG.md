@@ -4,6 +4,33 @@ All notable changes to pdfhell. Follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### Changed
+
+- An empty or whitespace-only reply is now scored `no_answer`, not
+  `refused`. Before, any output under 4 characters counted as a refusal, so
+  a model that returned nothing looked like one that declined. Both are
+  still scored wrong, so pass rates do not move; `refused_rate` now counts
+  only non-empty refusals. Run files gain `no_answer_rate` and a per-case
+  `no_answer` flag; `pdfhell run` and `pdfhell report` print a
+  `no answer: k/n` line and flag the run as not valid when more than 2% of
+  replies are empty (`pdfhell.scorer.NO_ANSWER_LIMIT`). The limit compares
+  the observed rate, so on a run under 50 cases one empty reply sets the
+  flag (1/30 on `mini`, 1/3 on `smoke`). Only a wrong case can be
+  `no_answer`, and an empty reply never counts as falling for a trap.
+  Old run files show `no answer: not recorded in this run file`.
+- JUnit output: an empty reply moves from `<skipped message="model
+  refused">` to `<failure type="no_answer">`. A CI job that fails on any
+  `<failure>` will now fail on a run with empty replies where it passed
+  before.
+
+### Fixed
+
+- `pdfhell report` on a run file now prints the API error line. It read
+  `api_error_rate` as 0 for every file, so a run where the provider
+  rejected calls looked clean.
+
+## [0.7.0] — 2026-12-29
+
 ### Added
 
 - Run files have a `usage` block: input and output tokens per model as the
@@ -20,13 +47,21 @@ All notable changes to pdfhell. Follows [Keep a Changelog](https://keepachangelo
   run file records the rates under
   `usage.pricing`, and the `tokens:` line names them instead of saying
   "list prices".
-- Token counts need a multivon-eval that records vision usage
-  (multivon-eval#46). With an older one the block says
-  "0 of N answered calls reported token counts" and the cost is `null`.
-  Runs where no call was answered, or where more calls reported counts than
-  cases were answered, get their own note. An unpriced model is named.
+- The usage block carries a `note`, printed on the `tokens:` line, when no
+  call was answered, when none or only some of the answered calls reported
+  token counts, when more calls reported token counts than cases were
+  answered (token totals are withheld in all of these), or when a model has
+  no price (the note names the model).
 - `pdfhell report` prints `tokens: unknown (malformed usage block in the
   run file)` for a usage block it cannot read, instead of a traceback.
+
+### Changed
+
+- pdfhell now requires `multivon-eval>=0.21.0` (was `>=0.9.1`).
+  Token counts need 0.21.0, which records vision usage
+  (multivon-eval#46). With an older multivon-eval the usage block would say
+  "0 of N answered calls reported token counts" and the cost would be
+  `null`.
 
 ### Fixed
 
