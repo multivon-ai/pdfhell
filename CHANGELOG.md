@@ -28,6 +28,17 @@ All notable changes to pdfhell. Follows [Keep a Changelog](https://keepachangelo
 - `pdfhell report` on a run file now prints the API error line. It read
   `api_error_rate` as 0 for every file, so a run where the provider
   rejected calls looked clean.
+- A case file with a blank `expected_answer` (and no `expected_tokens`), a
+  blank entry in `expected_tokens`, or a blank entry in `forbidden_answers`
+  is now rejected when loaded, with the file name in the error. Blank means
+  empty after the scorer's normalisation, so `"."` and `"  "` count. The
+  scorer matches by substring and every reply contains `""`, so a blank
+  expected answer or token scored any reply correct and a blank forbidden
+  answer scored every reply wrong. `pdfhell run` loads every case before
+  the first model call, so such a suite now stops before any spend. The
+  generated suites are unaffected: all 1,193 cases in `smoke`, `mini`,
+  `mini-v2`, `mini-v3`, `mini-v4` and `mini-v4-sample` load. Tests:
+  `tests/test_case_load.py`.
 
 ## [0.7.0] — 2026-12-29
 

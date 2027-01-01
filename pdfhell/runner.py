@@ -24,7 +24,7 @@ from multivon_eval import JudgeConfig
 
 from .case import HellCase
 from .scorer import CaseScore, SuiteReport, score_case, summarise
-from .suite import SUITES
+from .suite import SUITES, load_case
 from .usage import summarise_usage, track_usage
 from .vision import call_vision
 
@@ -201,7 +201,7 @@ def run_suite(
 def _load_jobs(cases_dir: Path) -> Iterable[_Job]:
     """Yield (case, pdf_path) pairs sorted by case id."""
     for json_path in sorted(cases_dir.glob("*.json")):
-        case = HellCase.load_json(json_path)
+        case = load_case(json_path)
         pdf_path = json_path.with_suffix(".pdf")
         if not pdf_path.exists():
             # The case JSON tracks its own pdf_path relative to the
