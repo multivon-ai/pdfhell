@@ -33,18 +33,18 @@ of generalization to unseen invoice layouts or customer workflows.
 
 > **⚠ Retraction notice — 2026-05-24:** earlier versions of this README, the 0.4.0 / 0.5.0 release notes, and the original `CONFIRMATION_REPORT.md` claimed Claude Opus 4-7 fails 0% on all seven mini-v4 trap families. **That claim was an eval artifact** — every Opus call had failed with a `temperature deprecated` API error that the runner silently scored as "wrong answer". Full retraction and corrected numbers in [`pdfhell/research/CORRECTION_NOTICE.md`](pdfhell/research/CORRECTION_NOTICE.md). The corrected leaderboard is below.
 
-| Model | Overall (mini-v4-sample, n=170) | Wilson 95% CI\* | Notable per-trap weakness |
+| Model | Overall (mini-v4-sample, n=170) | approx. 95% interval over 17 families\* | Notable per-trap weakness |
 |---|---:|---:|---|
-| `openai:gpt-5` | **94.7%** (161/170) | 90.2 to 97.2% | — |
-| `anthropic:claude-haiku-4-5` | 91.2% (155/170) | 86.0 to 94.6% | — |
-| `google:gemini-flash-lite-latest` | 88.8% (151/170) | 83.2 to 92.7% | 0% on `zero_width_space_split`† |
-| `openai:gpt-4o` | 81.2% (138/170) | 74.6 to 86.3% | **0% on `hidden_ocr_mismatch`** (v1 finding holds)‡ |
-| `anthropic:claude-opus-4-7` | 79.4% (135/170) | 72.7 to 84.8% | **0% on `scale_dependent_rendering`‡ + `zero_width_space_split`†** |
-| `google:gemini-2.5-pro` | 67.1% (114/170) | 59.7 to 73.7% | 0% on `mirror_image_glyphs`, `mirrored_footer_notice`, `shaded_box_binding_rule` |
-| `anthropic:claude-sonnet-4-6` | 60.6% (103/170) | 53.1 to 67.6% | 0% on 5 traps including `mirror_image_glyphs`, `upside_down_amount`, `color_grounding_trap` |
-| `google:gemini-2.5-flash` | 59.4% (101/170) | 51.9 to 66.5% | 0% on `mirror_image_glyphs`, `em_dash_minus_sign`, `mirrored_footer_notice`, `shaded_box_binding_rule` |
+| `openai:gpt-5` | 94.7% (161/170) | 87.6 to 100% | — |
+| `anthropic:claude-haiku-4-5` | 91.2% (155/170) | 83.1 to 99.3% | — |
+| `google:gemini-flash-lite-latest` | 88.8% (151/170) | 75.5 to 100% | 0% on `zero_width_space_split`† |
+| `openai:gpt-4o` | 81.2% (138/170) | 65.8 to 96.6% | **0% on `hidden_ocr_mismatch`** (v1 finding holds)‡ |
+| `anthropic:claude-opus-4-7` | 79.4% (135/170) | 61.8 to 97.0% | **0% on `scale_dependent_rendering`‡ + `zero_width_space_split`†** |
+| `google:gemini-2.5-pro` | 67.1% (114/170) | 47.1 to 87.0% | 0% on `mirror_image_glyphs`, `mirrored_footer_notice`, `shaded_box_binding_rule` |
+| `anthropic:claude-sonnet-4-6` | 60.6% (103/170) | 36.9 to 84.3% | 0% on 5 traps including `mirror_image_glyphs`, `upside_down_amount`, `color_grounding_trap` |
+| `google:gemini-2.5-flash` | 59.4% (101/170) | 38.5 to 80.3% | 0% on `mirror_image_glyphs`, `em_dash_minus_sign`, `mirrored_footer_notice`, `shaded_box_binding_rule` |
 
-\* How to read the intervals. Each is the `pass_rate_ci` stored in that model's published run file (on the [live leaderboard](https://multivon.ai/leaderboard)), a Wilson 95% interval that treats the 170 cases as independent. They are not: the suite is 17 trap families with 10 seeds each, and a model tends to pass or fail a whole family. For Sonnet 4-6, 13 of the 17 families score 0/10 or 10/10. The intervals above are therefore too narrow, and an interval that resamples whole families would be wider. We have not computed one. This run does not rank GPT-5, Haiku 4-5 and Flash-Lite. Every model answered the same 170 cases, so the test is paired: a two-sided sign test on the 17 family pass rates gives GPT-5 vs Haiku 4-5 p = 0.29 (GPT-5 higher on 6 families, lower on 2), GPT-5 vs Flash-Lite p = 0.38 (4 and 1), and Haiku 4-5 vs Flash-Lite p = 0.69 (2 and 4). A per-trap 0/10 is consistent with a true pass rate as high as 27.8% (Wilson 95% upper bound for 0 of 10).
+\* How to read the intervals. The suite is 17 trap families with 10 seeds each, and a model tends to pass or fail a whole family (for Sonnet 4-6, 13 of the 17 families score 0/10 or 10/10), so the 170 cases are not independent. Each interval is therefore computed over the 17 family pass rates: their mean (equal to the overall rate, since every family has 10 cases) plus or minus a t critical value with 16 degrees of freedom times their standard error, clipped to 0 to 100%. It is approximate, and least reliable near 100%, where GPT-5 and Flash-Lite sit. The `pass_rate_ci` stored in each run file (and shown on the [live leaderboard](https://multivon.ai/leaderboard)) is a Wilson interval that treats the 170 cases as independent; it is too narrow, and we do not quote it here. This run does not establish an order between neighbouring rows. Every model answered the same 170 cases, so the comparison is paired: for the top three, a two-sided sign test on the 17 family pass rates gives GPT-5 vs Haiku 4-5 p = 0.29 (GPT-5 higher on 6 families, lower on 2, tied on 9), GPT-5 vs Flash-Lite p = 0.38 (4, 1, 12 tied) and Haiku 4-5 vs Flash-Lite p = 0.69 (2, 4, 11 tied). A per-trap 0/10 is consistent with a true pass rate as high as 27.8%, the upper end of the two-sided Wilson 95% interval for 0 of 10.
 
 Two narrower findings survive the correction:
 
