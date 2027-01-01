@@ -67,7 +67,7 @@ class HellCase:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "HellCase":
-        return cls(
+        case = cls(
             id=raw["id"],
             trap_family=raw["trap_family"],
             seed=int(raw["seed"]),
@@ -78,6 +78,34 @@ class HellCase:
             pdf_path=raw.get("pdf_path", ""),
             metadata=dict(raw.get("metadata", {})),
         )
+        case._check_answer_key()
+        return case
+
+    def _check_answer_key(self) -> None:
+        """Reject answer strings that normalise to "": every reply contains
+        "", so a blank expected answer or token passes any output and a
+        blank forbidden answer fails every output. Checked on load only,
+        because --cases-dir takes user JSON; generators never emit these."""
+        from .scorer import _normalize  # scorer imports this module
+
+        def blank(s: Any) -> bool:
+            return not _normalize(str(s))
+
+        if not self.expected_tokens and blank(self.expected_answer):
+            raise ValueError(
+                f"case {self.id!r}: expected_answer is blank and there are no "
+                "expected_tokens, so any reply would count as correct"
+            )
+        if any(blank(t) for t in self.expected_tokens):
+            raise ValueError(
+                f"case {self.id!r}: expected_tokens has a blank entry, which "
+                "every reply matches"
+            )
+        if any(blank(f) for f in self.forbidden_answers):
+            raise ValueError(
+                f"case {self.id!r}: forbidden_answers has a blank entry, which "
+                "every reply matches, so no reply could be correct"
+            )
 
     def dump_json(self, path: str | Path) -> None:
         Path(path).write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")

@@ -332,7 +332,15 @@ def build_suite(spec: SuiteSpec, out_dir: Path) -> list[HellCase]:
     return cases
 
 
+def load_case(json_path: Path) -> HellCase:
+    """Read one case file; a rejected answer key names the file."""
+    try:
+        return HellCase.load_json(json_path)
+    except ValueError as exc:
+        raise ValueError(f"{json_path.name}: {exc}") from exc
+
+
 def iter_cases(cases_dir: Path) -> Iterable[HellCase]:
     """Read every case from a materialised suite directory."""
     for json_path in sorted(cases_dir.glob("*.json")):
-        yield HellCase.load_json(json_path)
+        yield load_case(json_path)
